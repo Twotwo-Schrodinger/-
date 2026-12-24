@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>调参宝 · 本地 Python</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin-bottom: 1rem; }
+  label { display: inline-block; min-width: 7rem; }
+  input { margin: .2rem 0; }
+  pre { background: #f6f6f6; padding: .8rem; border-radius: 6px; overflow: auto; max-height: 360px; }
+  .ok { color: #1a7f37; } .bad { color: #c62828; }
+</style>
+</head>
+<body>
+<h1>调参宝 · 本地 Python</h1>
+
+<fieldset>
+  <legend>连接</legend>
+  <label>地址</label><input id="url" value="http://127.0.0.1:8765" size="30"><br>
+  <label>令牌</label><input id="token" size="30" placeholder="启动桥接时终端里打印的令牌">
+  <button id="connect">连接</button> <span id="status"></span>
+</fieldset>
+
+<fieldset>
+  <legend>任务</legend>
+  <select id="task"></select>
+  <div id="params"></div>
+  <button id="run" disabled>运行</button>
+</fieldset>
+
+<pre id="out">尚未运行</pre>
+
+<script type="module">
+import { LocalPython } from "./bridge.js";
+
+const $ = (id) => document.getElementById(id);
+let py, tasks = [];
+$("token").value = localStorage.getItem("tjb-token") || "";
+
+function renderParams() {
+  const t = tasks.find((t) => t.name === $("task").value);
+  $("params").innerHTML = t ? `<p>${t.doc}</p>` + Object.entries(t.params).map(([k, p]) =>
+    `<label>${k}</label><input data-k="${k}" value="${p.default ?? ""}"><br>`).join("") : "";
+}
+
+$("connect").onclick = async () => {
+  py = new LocalPython({ url: $("url").value, token: $("token").value });
+  try {
+    const h = await py.health();
+    tasks = await py.tasks();
+    localStorage.setItem("tjb-token", $("token").value);
+    $("status").innerHTML = `<span class="ok">已连接 Python ${h.python}</span>`;
+    $("task").innerHTML = tasks.map((t) => `<option>${t.name}</option>`).join("");
+    renderParams();
+    $("run").disabled = false;
+  } catch (e) {
+    $("status").innerHTML = `<span class="bad">连接失败：${e.message}（桥接是否已启动？）</span>`;
+  }
+};
+$("task").onchange = renderParams;
+
+$("run").onclick = async () => {
+  const params = {};
+  for (const el of $("params").querySelectorAll("input")) {
+    const v = el.value.trim();
+    params[el.dataset.k] = v !== "" && !isNaN(v) ? Number(v) : v;
+  }
+  $("out").textContent = "运行中…";
+  try {
+    $("out").textContent = JSON.stringify(await py.run($("task").value, params), null, 2);
+  } catch (e) {
+    $("out").textContent = `出错：${e.message}\n\n${e.traceback || ""}`;
+  }
+};
+</script>
+</body>
+</html>
